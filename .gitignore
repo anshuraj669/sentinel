@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# Laravel frontend
+frontend-laravel/vendor/
+frontend-laravel/node_modules/
+frontend-laravel/storage/*.key
+
+# Env
+.env
+.env.local
+
+# Local database
+*.db
+sentinel.db
