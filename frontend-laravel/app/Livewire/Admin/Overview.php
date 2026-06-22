@@ -28,7 +28,8 @@ class Overview extends Component
             'users' => User::count(),
             'admins' => User::where('role', 'admin')->count(),
             'total_scans' => Scan::count(),
-            'deep_scans' => Scan::where('profile', 'deep')->count(),
+            // Deep project scans run from the terminal (sentinel . --code).
+            'project_scans' => Scan::where('profile', 'code')->count(),
             'avg_score' => $avg !== null ? round((float) $avg, 1) : null,
             'total_issues' => (int) Scan::sum('findings_count'),
             'grade_distribution' => Scan::selectRaw('grade, COUNT(*) as n')

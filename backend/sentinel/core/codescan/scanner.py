@@ -14,8 +14,11 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from ..compliance import annotate as annotate_compliance
 from ..models import Finding, make_finding
 from ..scoring import compute_score, grade_for, summarize
+from .deps import scan_dependencies
+from .githistory import scan_git_history
 from .rules import RULES, Rule
 
 # Directories that are never source code worth scanning.
@@ -176,6 +179,24 @@ def scan_code(root: str | Path) -> CodeScanResult:
                 break
         if truncated:
             break
+
+    # Dependency / SBOM scan (known-vulnerable pinned packages) and git-history
+    # secret scan — both offline and read-only, complementing the line scanner.
+    if not truncated:
+        try:
+            findings.extend(scan_dependencies(root))
+        except Exception:
+            pass
+        try:
+            findings.extend(scan_git_history(root))
+        except Exception:
+            pass
+        if len(findings) > MAX_FINDINGS:
+            findings = findings[:MAX_FINDINGS]
+            truncated = True
+
+    # Cross-reference each finding to OWASP/PCI-DSS/CIS controls.
+    annotate_compliance(findings)
 
     findings.sort(key=lambda f: (-f.severity.rank, f.category, f.location or ""))
     score = compute_score(findings)

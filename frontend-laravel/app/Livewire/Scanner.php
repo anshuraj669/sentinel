@@ -10,9 +10,9 @@ use Livewire\Component;
 use RuntimeException;
 
 /**
- * The web dashboard runs **standard** (safe, passive) scans only. Deep active
- * vulnerability testing is intentionally CLI-only — see the README — so the
- * browser UI never sends deep=true.
+ * The web dashboard runs **standard** (safe, passive) website scans only.
+ * Active website attacking is not exposed anywhere; the terminal's deep scan
+ * targets local projects (`sentinel . --code`), not live sites.
  */
 #[Layout('layouts.app')]
 class Scanner extends Component

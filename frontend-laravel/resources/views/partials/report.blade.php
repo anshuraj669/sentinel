@@ -74,6 +74,13 @@
                     @if(!empty($f['location']))
                         <p class="evidence"><strong>Where:</strong> <code>{{ $f['location'] }}</code></p>
                     @endif
+                    @if(!empty($f['compliance']))
+                        <p class="compliance">
+                            @foreach($f['compliance'] as $tag)
+                                <span class="compliance-tag">{{ $tag }}</span>
+                            @endforeach
+                        </p>
+                    @endif
                 </div>
             </article>
         @endforeach

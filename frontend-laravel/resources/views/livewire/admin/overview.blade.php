@@ -14,7 +14,7 @@
                 ['Users', $stats['users']],
                 ['Admins', $stats['admins']],
                 ['Total scans', $stats['total_scans']],
-                ['Deep scans', $stats['deep_scans']],
+                ['Project scans', $stats['project_scans']],
                 ['Avg score', $stats['avg_score'] ?? '—'],
                 ['Issues found', $stats['total_issues']],
             ];

@@ -13,6 +13,7 @@ from .base import Check
 from .cookies import CookieSecurityCheck
 from .cors import CORSCheck
 from .directory_listing import DirectoryListingCheck
+from .dns_email import DnsEmailCheck
 from .exposed_files import ExposedFilesCheck
 from .https_redirect import HTTPSRedirectCheck
 from .info_disclosure import InfoDisclosureCheck
@@ -20,6 +21,7 @@ from .malware import MalwareHeuristicCheck
 from .mixed_content import MixedContentCheck
 from .open_redirect import OpenRedirectCheck
 from .security_headers import SecurityHeadersCheck
+from .subdomains import SubdomainDiscoveryCheck
 from .tls import TLSCheck
 from .xss_reflection import XSSReflectionCheck
 
@@ -37,6 +39,8 @@ STANDARD_CHECKS: list[Check] = [
     OpenRedirectCheck(),
     XSSReflectionCheck(),
     MalwareHeuristicCheck(),
+    DnsEmailCheck(),
+    SubdomainDiscoveryCheck(),
 ]
 
 # Deep, active checks — only run in "deep" profile (after crawling), and only

@@ -39,6 +39,9 @@
             <a class="side-link {{ request()->routeIs('dashboard') ? 'is-active' : '' }}" href="{{ route('dashboard') }}">
                 <span class="ico">🔍</span> Scanner
             </a>
+            <a class="side-link {{ request()->routeIs('terminal') ? 'is-active' : '' }}" href="{{ route('terminal') }}">
+                <span class="ico">🖥️</span> Use in terminal
+            </a>
 
             @if($isAdmin)
                 <div class="side-section">Manage</div>

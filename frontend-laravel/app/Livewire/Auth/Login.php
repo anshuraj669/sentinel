@@ -71,7 +71,10 @@ class Login extends Component
 
         session()->regenerate();
 
-        return redirect()->to($user->isAdmin() ? route('admin.overview') : route('dashboard'));
+        // Honour the originally-requested URL (e.g. the CLI /cli/authorize consent
+        // page) when present; otherwise land on the right dashboard.
+        $default = $user->isAdmin() ? route('admin.overview') : route('dashboard');
+        return redirect()->intended($default);
     }
 
     public function render()

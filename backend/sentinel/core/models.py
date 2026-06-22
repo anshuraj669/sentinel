@@ -48,6 +48,10 @@ class Finding(BaseModel):
     evidence: str | None = None
     location: str | None = None
     references: list[str] = Field(default_factory=list)
+    # Compliance framework tags (OWASP Top 10, PCI-DSS, CIS), e.g.
+    # "OWASP A05:2021 — Security Misconfiguration". Filled in centrally after a
+    # scan by `core.compliance.annotate` so reports can speak auditors' language.
+    compliance: list[str] = Field(default_factory=list)
 
 
 def make_finding(
@@ -61,6 +65,7 @@ def make_finding(
     evidence: str | None = None,
     location: str | None = None,
     references: list[str] | None = None,
+    compliance: list[str] | None = None,
 ) -> Finding:
     key = f"{check}|{title}|{location or ''}"
     fid = f"{check}-{hashlib.sha1(key.encode()).hexdigest()[:8]}"
@@ -75,6 +80,7 @@ def make_finding(
         evidence=evidence,
         location=location,
         references=references or [],
+        compliance=compliance or [],
     )
 
 

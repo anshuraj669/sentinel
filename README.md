@@ -8,12 +8,12 @@ Because it scans your **live website over HTTP/TLS** (black-box), it works on
 any site no matter what framework or language it's built in — WordPress, Shopify,
 Django, Rails, a custom Node app, plain HTML, anything with a URL.
 
-> **Standard scans run in the web app; deep scans run from the CLI.**
-> The website (and dashboard) perform safe, passive **standard** scans for any
-> URL. **Deep, active vulnerability testing is done from the terminal** — the CLI
-> (`sentinel <site> --deep`) — not the browser, because it actively attacks the
-> target. The CLI first makes you prove you own the domain, so it can't be pointed
-> at sites you don't control.
+> **Website checks run in the web app; deep project scans run from your terminal.**
+> The website (and dashboard) perform safe, passive **website** scans for any
+> URL. The **terminal** (after you log in on the site) **deep-scans projects you
+> have access to** — `sentinel . --code` statically analyses a whole codebase,
+> its dependencies and its git history. You can only deep-scan code on your own
+> machine, never attack an arbitrary website.
 
 > ⚠️ Only scan websites you own or have permission to test.
 
@@ -21,8 +21,10 @@ Django, Rails, a custom Node app, plain HTML, anything with a URL.
 
 | Area | Examples |
 |------|----------|
-| **Encryption** | HTTPS enforced, valid & current TLS certificate, no weak protocols |
+| **Encryption** | HTTPS enforced, valid & current TLS certificate, no weak protocols, weak cipher suites, TLS 1.0/1.1 still enabled, HSTS preload eligibility |
 | **Security headers** | CSP, HSTS, clickjacking, MIME-sniffing, referrer/permissions policy |
+| **DNS & email** | SPF, DMARC, DKIM, MTA-STS, CAA, DNSSEC, open DNS zone transfer (AXFR) |
+| **Attack surface** | Subdomain discovery from public Certificate Transparency logs; risky dev/staging/admin hosts |
 | **Exposed files** | `.env`, `.git`, database dumps, backups, config files left public |
 | **Cookies** | Missing `Secure` / `HttpOnly` / `SameSite` flags |
 | **Information leaks** | Server/version disclosure, debug error pages, secret HTML comments |
@@ -30,49 +32,32 @@ Django, Rails, a custom Node app, plain HTML, anything with a URL.
 | **Malware** | Crypto-miner & obfuscated-script heuristics, optional Google Safe Browsing |
 | **Other** | Directory listing, mixed content, dangerous CORS |
 
-Every finding comes with a severity, a plain-language explanation, and a concrete
-fix.
+Every finding comes with a severity, a plain-language explanation, a concrete
+fix, and **compliance cross-references** (OWASP Top 10, PCI-DSS, CIS Controls) so
+reports speak the language auditors and customers expect.
 
-### Deep scan (active testing) — CLI only
+The **DNS/email** and **attack-surface** checks are fully *passive* — they query
+public DNS and Certificate Transparency infrastructure, never attacking your
+site — so they run in the standard (web app + API) profile alongside the other
+safe checks. The zone-transfer probe is SSRF-guarded: nameservers that resolve to
+internal addresses are skipped.
 
-Deep mode is run from the **command line** (`sentinel <site> --deep`), not the
-web app. It **crawls** your site to discover pages, forms and parameters, then
-**actively attacks** each one with non-destructive payloads to confirm real,
-exploitable vulnerabilities:
+### Deep project scan — from your terminal (`--code`)
 
-| Deep check | What it proves |
-|------------|----------------|
-| **SQL injection** | error-, boolean- and time-based detection |
-| **Cross-site scripting (XSS)** | reflected payloads survive unescaped |
-| **OS command injection** | input reaches the system shell (timing proof) |
-| **Path traversal / LFI** | `../` reads files outside the web root |
-| **Template injection (SSTI)** | server evaluates injected expressions |
-| **CRLF / header injection** | newlines inject response headers |
-| **CSRF** | state-changing forms with no anti-forgery token |
-| **Outdated JS libraries** | known-vulnerable jQuery/Angular/Bootstrap versions |
+The terminal's deep scan targets **a project you have access to**, not a live
+website: `sentinel . --code` statically analyses an entire codebase plus its
+dependencies and git history, offline and read-only. You can only run it against
+code on your own machine, so it can never be pointed at someone else's site.
 
-**Responsible-use guarantees:**
+> **Active website attacking is intentionally not exposed.** Earlier versions
+> offered a `--deep` mode that actively attacked a live URL (SQLi/XSS/etc.). That
+> was removed from the CLI so the tool can only ever deep-scan projects you
+> control — not arbitrary websites. The web app and REST API perform safe,
+> passive website checks only.
 
-- **Non-destructive only.** Probes *detect* flaws — they never run `DROP`/`DELETE`,
-  `rm`, write files, or exfiltrate data. Timing tests use a single short `sleep`.
-- **No DoS, no brute-force, no mass-targeting.** A hard request budget
-  (`max_requests`) and concurrency cap keep it polite.
-- **Not available in the web app.** Deep scanning is exposed only through the CLI
-  (`--deep`), so casual/anonymous users of the website can't launch active attacks.
-- **Ownership-gated (not just a checkbox).** The CLI deep scan requires *proof you
-  control the domain*, by **either** method:
-  - **DNS TXT (stronger)** — publish a `sentinel-verify=<token>` TXT record on the
-    domain. Proves control of the whole domain.
-  - **Well-known file** — serve `<token>` at
-    `https://yoursite/.well-known/sentinel-verify-<token>.txt`.
-
-  The engine re-checks the proof **live at scan time** (DNS lookup and/or file
-  fetch) before doing anything intrusive. An attacker can't make a domain they
-  don't control publish their token, so deep scan only runs against domains the
-  caller actually owns. The SSRF guard still blocks internal/loopback targets.
-
-> ⚠️ Only run deep mode against sites you own or have explicit written permission
-> to test. Active scanning of systems you don't control may be illegal.
+See [Scan your local codebase (`--code`)](#scan-your-local-codebase---code) below
+for everything the project scan covers (secrets, injection, vulnerable
+dependencies, secrets-in-git-history, and more).
 
 ## Accounts & dashboard
 
@@ -85,8 +70,9 @@ and returns the report; it stores nothing.
 - **Per-user history:** every scan is saved to the MySQL `scans` table and is only
   visible to the user who ran it (admins can see all).
 - The Laravel app shows a login screen, then a dashboard with a **standard** scan
-  bar and a history sidebar. (Deep scanning isn't offered in the web UI — it's
-  CLI-only; the dashboard links users to the CLI for it.)
+  bar and a history sidebar, plus a **"Use in terminal"** page that walks users
+  through installing the CLI, logging in, and deep-scanning their projects (whose
+  results then sync back into this same history).
 
 ### Seeded accounts
 
@@ -106,8 +92,8 @@ flag.
 
 - **User** → the standard dashboard: run scans, view their own history.
 - **Admin** → an extra dashboard with full controls:
-  - **Overview** — platform stats (users, scans, deep scans, average score, grade
-    distribution).
+  - **Overview** — platform stats (users, scans, project scans, average score,
+    grade distribution).
   - **Users** — list every account, promote/demote roles, delete users.
   - **All scans** — view and delete *any* user's scan reports.
   - **Scanner** — the normal scan tool (admins can scan too).
@@ -141,28 +127,66 @@ in MySQL and calls the scanner over HTTP (optionally with a shared
 
 ## Quick start
 
-### Backend
+### Use it from your terminal (log in once — like Claude Code)
+
+The whole point: a user **logs in on the Sentinel website**, and from then on can
+run scans from **their own terminal, in any project**, with results saved to
+their dashboard. There's nothing to configure and no API keys to paste.
+
+```bash
+# 1. install the CLI once (one command — no virtualenv to manage)
+curl -fsSL https://your-sentinel-site/install.sh | sh
+
+# 2. log in through your browser (opens a consent page on the website)
+export SENTINEL_WEB_URL=https://your-sentinel-site   # where your Sentinel lives
+sentinel login                 # ✓ Logged in as you@example.com
+
+# 3. use it anywhere — scans auto-sync to your dashboard history
+cd ~/my-project
+sentinel .                                             # deep-scan this whole project
+sentinel whoami                # who am I logged in as?
+sentinel logout                # disconnect this terminal
+```
+
+**How the login works (browser "loopback" flow, like `gcloud`/`gh`):**
+`sentinel login` starts a tiny local server on `127.0.0.1`, opens your browser to
+the website's `/cli/authorize` consent page, and — once you click **Approve** —
+the site redirects back to `http://127.0.0.1:<port>/callback` with a fresh
+personal access token. The token only ever travels to *your own machine* and is
+stored in `~/.sentinel/config.json` (owner-only, `chmod 600`). Override per
+command with `SENTINEL_TOKEN` / `SENTINEL_WEB_URL`, or skip saving a scan with
+`--no-sync`.
+
+The installer is a thin wrapper (it uses pipx/uv/pip under the hood); to install
+straight from git instead:
+
+```bash
+pipx install 'git+https://github.com/<you>/sentinel.git#subdirectory=backend'
+```
+
+> The package is `sentinel-scanner`; the command it installs is `sentinel`.
+
+### Backend (editable, for development)
 
 ```bash
 cd backend
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e .
+pip install -e ".[dev]"      # ".[dev]" adds pytest; plain "-e ." for runtime only
 ```
 
 **CLI:**
 
 ```bash
-sentinel https://example.com           # pretty report (standard checks)
-sentinel example.com --json            # machine-readable
-sentinel example.com --fail-on high    # exit non-zero in CI if High+ issues
-sentinel mysite.com --deep --verify-token=<token>   # deep scan (needs ownership proof)
-sentinel mysite.com --deep --yes --verify-token=<token>   # also skip the confirm prompt
+sentinel .                             # deep-scan the current project (code + deps + git history)
+sentinel ./path/to/project             # deep-scan a specific directory
+sentinel . --fail-on high              # exit non-zero in CI if High+ issues
+sentinel . --json                      # machine-readable
 ```
 
-Deep mode needs `--verify-token=<token>`. Prove control of the domain either by
-serving that token at `/.well-known/sentinel-verify-<token>.txt`, **or** by
-publishing a `sentinel-verify=<token>` DNS TXT record — the engine checks both
-before running active tests.
+The terminal has **one** scan: it deep-scans a project you have access to. It
+can't be pointed at a live website — passive website scanning lives in the web
+app and REST API. (`sentinel . --code` still works; `--code` is now the implied
+default.)
 
 **Scan your local codebase (`--code`):**
 
@@ -185,6 +209,24 @@ CORS, and weak hashing (MD5/SHA1) — across Python, PHP, JS/TS and config files
 Each finding includes the `file:line`, a plain-language explanation, and a fix.
 Secrets are redacted in the output, and `node_modules`/`vendor`/`.venv`/build
 artifacts and lock/binary files are skipped automatically.
+
+The code scan also does two extra offline passes:
+
+- **Dependency / SBOM scan.** It parses your lockfiles and manifests
+  (`requirements.txt`, `Pipfile.lock`, `package-lock.json`, `package.json` exact
+  pins, `composer.lock`) and flags *pinned* versions that match a bundled
+  snapshot of well-known advisories (CVEs for popular packages like `requests`,
+  `lodash`, `guzzlehttp/guzzle`, …). Only exact-pinned versions are evaluated, so
+  there are no false positives from open ranges. This is a curated subset, not a
+  complete database — for exhaustive, always-current coverage run a dedicated SCA
+  tool (`pip-audit`, `npm audit`, `osv-scanner`) too.
+- **Git-history secret scan.** When the target is a git repository, it walks
+  every blob in history (read-only `git rev-list`/`cat-file`) and reports secrets
+  that were committed at any point — even if they were later deleted from the
+  current files. A deleted-but-still-in-history key must be treated as leaked;
+  the finding tells you to rotate it and purge history with `git filter-repo`/BFG.
+
+Both passes are offline and read-only (no network, no code execution).
 
 **Scanner API** (stateless engine — Laravel calls this):
 
@@ -229,9 +271,10 @@ can drive Sentinel from a script or the terminal. It uses the same accounts and
 scan history as the web app. (The Python engine stays internal — the API calls
 it for you.)
 
-The API performs **standard scans only** — deep (active) scanning is **CLI-only**
-(`sentinel <site> --deep`), so active attacks can't be launched over HTTP. Sending
-`deep=1` to the API returns `422` pointing you to the CLI.
+The API performs **standard (passive) website scans only**. Active website
+attacking isn't offered anywhere; sending `deep=1` returns `422`. Deep *project*
+scans are run from the terminal (`sentinel . --code`) and synced to history via
+`POST /api/v1/scans/import`.
 
 Auth is a personal access token sent as `Authorization: Bearer <token>`.
 
@@ -251,8 +294,8 @@ curl -s $BASE/api/v1/scans            -H "Authorization: Bearer $TOKEN"
 curl -s $BASE/api/v1/scans/123        -H "Authorization: Bearer $TOKEN"
 curl -s -X DELETE $BASE/api/v1/scans/123 -H "Authorization: Bearer $TOKEN"
 
-# Deep scanning is not available here — use the CLI:
-#   sentinel mysite.com --deep --verify-token=<token>
+# Deep project scans run in the terminal and sync to this same history:
+#   sentinel . --code
 ```
 
 | Method & path | Auth | What it does |
@@ -263,6 +306,7 @@ curl -s -X DELETE $BASE/api/v1/scans/123 -H "Authorization: Bearer $TOKEN"
 | `DELETE /api/v1/tokens/current` | token | Revoke the current token |
 | `GET /api/v1/scans` | token | List your scans (paginated) |
 | `POST /api/v1/scans` | token | Run a **standard** scan (`deep=1` is rejected — use the CLI) |
+| `POST /api/v1/scans/import` | token | Save a locally-run (deep/`--code`) scan to history — used by the CLI after `sentinel login` |
 | `GET /api/v1/scans/{id}` | token | One scan report (yours only) |
 | `DELETE /api/v1/scans/{id}` | token | Delete a scan |
 

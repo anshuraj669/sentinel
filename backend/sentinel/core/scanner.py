@@ -13,6 +13,7 @@ from urllib.parse import parse_qsl, urlparse, urlunparse
 import httpx
 
 from .checks import DEEP_CHECKS, STANDARD_CHECKS, Check
+from .compliance import annotate as annotate_compliance
 from .context import ScanConfig, ScanContext
 from .crawler import crawl
 from .injection import InjectionPoint
@@ -163,6 +164,9 @@ async def scan(
         if outcome.error:
             errored.append(outcome.check)
         findings.extend(outcome.findings)
+
+    # Cross-reference every finding to OWASP/PCI-DSS/CIS controls.
+    annotate_compliance(findings)
 
     # Sort: most severe first, then by category for a readable report.
     findings.sort(key=lambda f: (-f.severity.rank, f.category, f.title))

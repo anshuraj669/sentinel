@@ -9,8 +9,9 @@ use InvalidArgumentException;
 /**
  * Standard-scan logic shared by the web dashboard and the REST API.
  *
- * Deep (active) scanning is intentionally NOT here — it's CLI-only (the Python
- * `sentinel <url> --deep`), which verifies domain ownership live at scan time.
+ * This only ever runs safe, passive website checks. Deep scanning from the
+ * terminal targets local projects (`sentinel . --code`) and is imported into
+ * history via the API, not run here.
  */
 class Scanning
 {

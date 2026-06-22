@@ -17,6 +17,8 @@ Route::prefix('v1')->group(function () {
         // Standard scans only — deep (active) scanning is CLI-only.
         Route::get('scans', [ScanController::class, 'index']);
         Route::post('scans', [ScanController::class, 'store'])->middleware('throttle:30,1');
+        // Save a locally-run (deep / --code) scan from the CLI into history.
+        Route::post('scans/import', [ScanController::class, 'import'])->middleware('throttle:60,1');
         Route::get('scans/{id}', [ScanController::class, 'show'])->whereNumber('id');
         Route::delete('scans/{id}', [ScanController::class, 'destroy'])->whereNumber('id');
     });

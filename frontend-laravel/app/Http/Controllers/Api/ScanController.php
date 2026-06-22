@@ -51,6 +51,35 @@ class ScanController extends Controller
         return response()->json(['id' => $scan->id, 'result' => $scan->result], 201);
     }
 
+    /**
+     * Import a scan that was run locally by the CLI (deep or --code), so it
+     * shows up in the user's dashboard history. The active scanning happened on
+     * the user's own machine; here we only persist the resulting report.
+     */
+    public function import(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'result' => 'required|array',
+            'profile' => 'nullable|string|max:32',
+            'target' => 'nullable|string|max:2048',
+        ]);
+
+        $result = $data['result'];
+        $target = $data['target'] ?? $result['target'] ?? $result['root'] ?? 'scan';
+        $findings = $result['findings'] ?? [];
+
+        $scan = $request->user()->scans()->create([
+            'target' => mb_substr((string) $target, 0, 2048),
+            'profile' => $data['profile'] ?? ($result['profile'] ?? 'standard'),
+            'score' => (int) ($result['score'] ?? 0),
+            'grade' => (string) ($result['grade'] ?? '?'),
+            'findings_count' => is_array($findings) ? count($findings) : 0,
+            'result' => $result,
+        ]);
+
+        return response()->json(['id' => $scan->id], 201);
+    }
+
     /** Fetch one of the user's scans by id. */
     public function show(Request $request, int $id): JsonResponse
     {
