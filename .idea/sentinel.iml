@@ -118,6 +118,8 @@
       <excludeFolder url="file://$MODULE_DIR$/frontend-laravel/vendor/tijsverkoyen/css-to-inline-styles" />
       <excludeFolder url="file://$MODULE_DIR$/frontend-laravel/vendor/vlucas/phpdotenv" />
       <excludeFolder url="file://$MODULE_DIR$/frontend-laravel/vendor/voku/portable-ascii" />
+      <excludeFolder url="file://$MODULE_DIR$/frontend-laravel/storage/app" />
+      <excludeFolder url="file://$MODULE_DIR$/frontend-laravel/storage/framework" />
     </content>
     <orderEntry type="inheritedJdk" />
     <orderEntry type="sourceFolder" forTests="false" />

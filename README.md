@@ -340,3 +340,7 @@ Oracle firewall rules you must add — is in
 - The API refuses to scan private/loopback/internal addresses (SSRF guard).
 - Heuristic checks (malware, XSS) are flagged as *possible* and recommend manual
   confirmation.
+
+## License
+
+Released under the [MIT License](LICENSE).
