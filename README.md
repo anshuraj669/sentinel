@@ -17,6 +17,8 @@ Django, Rails, a custom Node app, plain HTML, anything with a URL.
 
 > ⚠️ Only scan websites you own or have permission to test.
 
+**Just want to run it?** → [Run it locally (`make`)](#run-it-locally-make)
+
 ## What it checks
 
 | Area | Examples |
@@ -118,6 +120,8 @@ frontend-laravel/        # Laravel + Livewire: UI + accounts + history (MySQL)
   app/Livewire/          # Login, Scanner, Admin\{Overview,Users,Scans}
   app/Services/SentinelApi.php   # calls the Python scanner
   database/{migrations,seeders}/
+
+Makefile                 # make dev backend / make dev frontend / make dev
 ```
 
 The Python core has no web/auth/DB dependency — the CLI, the scan API and the
@@ -126,6 +130,108 @@ in MySQL and calls the scanner over HTTP (optionally with a shared
 `SENTINEL_INTERNAL_KEY` header for server-to-server auth).
 
 ## Quick start
+
+### Run it locally (`make`)
+
+Everything is wired up in the root `Makefile` — there's no virtualenv to
+activate and nothing to remember.
+
+**Prerequisites:** Python 3.10+, PHP 8.2+, [Composer](https://getcomposer.org),
+`make`, and a MySQL server.
+
+**1. Get the code and create the database**
+
+```bash
+git clone <your-repo-url> sentinel
+cd sentinel
+mysql -u root -e "CREATE DATABASE sentinel;"     # any MySQL you can reach
+```
+
+**2. Install both halves**
+
+```bash
+make setup        # backend virtualenv + composer install + a fresh .env
+```
+
+This creates `backend/.venv`, installs the Python dependencies, runs
+`composer install`, and copies `frontend-laravel/.env.example` to `.env` with a
+generated `APP_KEY`.
+
+**3. Point the app at your database**
+
+Edit `frontend-laravel/.env` so the `DB_*` values match your MySQL server (the
+defaults are `sentinel` / `dev` / `password` on `127.0.0.1:3306`). Leave
+`SENTINEL_API_URL=http://localhost:8000` — that's where the scanning engine runs.
+
+**4. Create the tables and the seeded accounts**
+
+```bash
+make migrate      # php artisan migrate --seed
+```
+
+You now have the two accounts from [Seeded accounts](#seeded-accounts):
+`admin@sentinel.test` / `admin12345` and `demo@sentinel.test` / `demo12345`.
+
+**5. Start it**
+
+The app is two processes — the Python scanning engine and the Laravel web app —
+so open two terminals, or start both at once:
+
+```bash
+# terminal 1
+make dev backend      # scanning engine -> http://127.0.0.1:8000/docs
+
+# terminal 2
+make dev frontend     # web app         -> http://127.0.0.1:8090
+
+# ...or both in one terminal (Ctrl-C stops both)
+make dev
+```
+
+Open **http://127.0.0.1:8090**, log in as `demo@sentinel.test` / `demo12345`,
+paste a URL you own, and click **Scan**. The frontend needs the backend running
+— scans fail with a connection error otherwise.
+
+`make dev-backend` and `make dev-frontend` are accepted as aliases. Both targets
+are self-installing: if `backend/.venv` or `frontend-laravel/vendor` is missing
+they're built before the server starts, so on a fresh clone you can skip step 2
+and go straight to `make dev backend`. The venv is also rebuilt automatically if
+you move the project directory, since a virtualenv hardcodes its own path.
+
+**All targets**
+
+| Command | What it does |
+|---|---|
+| `make dev backend` | Scanning engine on `:8000`, auto-reloading on file changes |
+| `make dev frontend` | Laravel dev server on `:8090` |
+| `make dev` | Both at once |
+| `make setup` | Install backend + frontend dependencies |
+| `make migrate` | `php artisan migrate --seed` — tables + admin/demo accounts |
+| `make test` | Backend `pytest` + Laravel `php artisan test` |
+| `make clean` | Delete the backend virtualenv |
+| `make help` | List every target |
+
+Ports are overridable on the command line:
+
+```bash
+make dev backend BACKEND_PORT=9000
+make dev frontend FRONTEND_PORT=3000
+```
+
+If you change the backend port, update `SENTINEL_API_URL` in
+`frontend-laravel/.env` to match.
+
+**Troubleshooting**
+
+| Symptom | Fix |
+|---|---|
+| `command not found: uvicorn` | You're running it by hand without the venv active. Use `make dev backend`, or `source backend/.venv/bin/activate` first — activation only applies to the shell you run it in. |
+| `bad interpreter` from a `.venv` command | The project directory was moved; a venv can't be relocated. Run `make clean`, then `make dev backend`. |
+| `error: externally-managed-environment` | `pip` is talking to system Python, not the venv. Use `make setup`. |
+| Scans fail with a connection error | The backend isn't running, or `SENTINEL_API_URL` doesn't match its port. |
+| `SQLSTATE[HY000] [1049] Unknown database` | Create the database (step 1) and check the `DB_*` values in `frontend-laravel/.env`. |
+
+The rest of this section covers the same steps by hand.
 
 ### Use it from your terminal (log in once — like Claude Code)
 
@@ -158,21 +264,35 @@ command with `SENTINEL_TOKEN` / `SENTINEL_WEB_URL`, or skip saving a scan with
 `--no-sync`.
 
 The installer is a thin wrapper (it uses pipx/uv/pip under the hood); to install
-straight from git instead:
+with pipx yourself instead:
 
 ```bash
-pipx install 'git+https://github.com/<you>/sentinel.git#subdirectory=backend'
+pipx install ./backend                                                  # from a local checkout
+pipx install 'git+https://github.com/<you>/sentinel.git#subdirectory=backend'   # straight from git
 ```
+
+Either way you get a `sentinel` command on your PATH, isolated in its own
+virtualenv — the same way tools like `ruff` or `claude` are installed.
 
 > The package is `sentinel-scanner`; the command it installs is `sentinel`.
 
 ### Backend (editable, for development)
 
+`make setup-backend` does all of this for you. By hand:
+
 ```bash
 cd backend
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"      # ".[dev]" adds pytest; plain "-e ." for runtime only
+pytest                       # run the test suite  (or: make test-backend)
 ```
+
+Remember that `source .venv/bin/activate` only affects the shell you run it in —
+open a new terminal and you need to activate again, otherwise `uvicorn` and
+`sentinel` won't be on your PATH. A virtualenv also can't be moved: if you
+relocate the project directory, run `make clean` (or delete `.venv`) and let it
+rebuild. The `make` targets use `backend/.venv` directly, so they work whether
+or not your shell has it activated.
 
 **CLI:**
 
@@ -231,6 +351,7 @@ Both passes are offline and read-only (no network, no code execution).
 **Scanner API** (stateless engine — Laravel calls this):
 
 ```bash
+make dev backend                                        # or, by hand:
 uvicorn sentinel.api.main:app --reload --port 8000
 # Standard:  POST /api/scan    {"url": "https://example.com"}
 # Deep:      POST /api/scan    {"url": "https://example.com", "deep": true, "authorized": true, "verification_token": "<token>"}
@@ -246,12 +367,14 @@ uvicorn sentinel.api.main:app --reload --port 8000
 The UI is a **Laravel + Livewire** app (server-rendered PHP, reactive without
 hand-written JS). It owns all data in **MySQL** and calls the Python scanner.
 
+`make dev frontend` does all of this for you. By hand:
+
 ```bash
 cd frontend-laravel
 composer install
 # configure .env: DB_* (MySQL) and SENTINEL_API_URL=http://localhost:8000
 php artisan key:generate          # if APP_KEY is missing
-php artisan migrate --seed        # create tables + seed admin/demo accounts
+php artisan migrate --seed        # create tables + seed admin/demo accounts  (make migrate)
 php artisan serve --port 8090     # open http://localhost:8090
 ```
 

@@ -2,7 +2,7 @@
 name = "sentinel-scanner"
 version = "0.1.0"
 description = "One-click website security auditor for small businesses."
-readme = "README.md"
+readme = { text = "Stateless Python scanning engine and `sentinel` CLI behind Sentinel, a one-click website security auditor. Full documentation lives in the project README at the repository root.", content-type = "text/markdown" }
 requires-python = ">=3.10"
 dependencies = [
     "httpx>=0.27",
