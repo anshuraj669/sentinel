@@ -254,6 +254,14 @@ sentinel whoami                # who am I logged in as?
 sentinel logout                # disconnect this terminal
 ```
 
+Fetch `install.sh` from your own Sentinel — the URL in your browser's address
+bar, e.g. `http://127.0.0.1:8090/install.sh` while running `make dev`. The site
+stamps its own address and CLI source into the script as it serves it, so the
+installer prints the exact `SENTINEL_WEB_URL` for step 2, and a Sentinel running
+on your machine installs the CLI from your checkout rather than from GitHub.
+Which repository a deployed site installs from is `SENTINEL_CLI_REPO` (see
+`frontend-laravel/config/sentinel.php`) — fork owners should point it at theirs.
+
 **How the login works (browser "loopback" flow, like `gcloud`/`gh`):**
 `sentinel login` starts a tiny local server on `127.0.0.1`, opens your browser to
 the website's `/cli/authorize` consent page, and — once you click **Approve** —
