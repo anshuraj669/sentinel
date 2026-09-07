@@ -309,6 +309,7 @@ sentinel .                             # deep-scan the current project (code + d
 sentinel ./path/to/project             # deep-scan a specific directory
 sentinel . --fail-on high              # exit non-zero in CI if High+ issues
 sentinel . --json                      # machine-readable
+sentinel . --fast                      # stop early once a rule repeats a lot
 ```
 
 The terminal has **one** scan: it deep-scans a project you have access to. It
@@ -330,13 +331,40 @@ sentinel . --code --json               # machine-readable output
 sentinel . --code --fail-on high       # exit non-zero in CI on High+ findings
 ```
 
-It flags issues like hardcoded secrets/keys, SQL & command injection, `eval`/
-unsafe deserialization, XSS sinks (`innerHTML`, `dangerouslySetInnerHTML`,
-unescaped templates), debug mode left on, disabled TLS verification, wildcard
-CORS, and weak hashing (MD5/SHA1) — across Python, PHP, JS/TS and config files.
+From the terminal this is a **deep scan by default**: it walks the whole project
+and reports every occurrence, rather than stopping once a rule has matched a few
+times. `--fast` restores the smaller caps (that is also what the web API uses,
+since it has a request to answer). Nothing is ever dropped silently — if a cap is
+reached, the remaining occurrences are counted and reported as a total.
+
+It covers, across Python, PHP, JS/TS, Go, Ruby, Java and config files:
+
+- **Credentials** — provider keys (AWS, GitHub, Stripe, AI providers, npm,
+  Slack, Google, Twilio/SendGrid), private keys, JWTs, and database URLs with an
+  embedded password.
+- **Injection reachable from a request** — SQL, NoSQL, command, template (SSTI),
+  XXE, path traversal, SSRF, open redirect, and `eval`/dynamic code.
+- **Authentication and crypto** — JWTs accepted without a valid signature,
+  session tokens from a predictable random source, passwords behind a fast hash,
+  secrets compared with `==` (timing), ECB mode, hardcoded IVs, cookies missing
+  `Secure`/`HttpOnly`, CSRF turned off.
+- **The deployment layer** — Dockerfiles (root user, `:latest`, remote `ADD`,
+  secrets baked into layers), Kubernetes and Compose (privileged, host
+  namespaces, inline secrets), Terraform (`0.0.0.0/0` ingress, public buckets,
+  unencrypted volumes), and GitHub Actions (`pull_request_target`, untrusted PR
+  text interpolated into a shell command, secrets echoed to the log).
+- **Files that shouldn't be in the repo at all** — a committed `.env`, private
+  keys, database and SQL dumps, editor/merge backups, shell history. In a git
+  repo only *tracked* files count, so a `.gitignore`d `.env` is correctly quiet.
+
 Each finding includes the `file:line`, a plain-language explanation, and a fix.
 Secrets are redacted in the output, and `node_modules`/`vendor`/`.venv`/build
 artifacts and lock/binary files are skipped automatically.
+
+Rules are written to distinguish a method call from a language builtin —
+`model.eval()` and `request.exec()` are not Python's `eval`/`exec`, and a
+frontend calling its own API with a template literal is not SSRF. A scanner that
+reports those trains people to stop reading it.
 
 The code scan also does two extra offline passes:
 

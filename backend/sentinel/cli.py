@@ -70,8 +70,9 @@ def _render_code(result: CodeScanResult) -> None:
     header.append(f"  Score {result.score}/100\n", style=grade_style)
     header.append(result.headline, style="bold")
     header.append(
-        f"\n[code scan] {result.files_scanned} files · "
-        f"{result.lines_scanned} lines scanned",
+        f"\n[{'deep ' if result.deep else ''}code scan] {result.files_scanned} files · "
+        f"{result.lines_scanned} lines · {result.rules_run} rules · "
+        f"{result.duration_seconds}s",
         style="dim",
     )
     console.print(Panel(header, title=f"Sentinel code scan — {result.root}", expand=False))
@@ -90,7 +91,15 @@ def _render_code(result: CodeScanResult) -> None:
         return
 
     _print_findings(result.findings)
-    if result.truncated:
+    if result.suppressed:
+        total = sum(result.suppressed.values())
+        worst = sorted(result.suppressed.items(), key=lambda kv: -kv[1])[:3]
+        detail = ", ".join(f"{rid} ×{n}" for rid, n in worst)
+        console.print(
+            f"[yellow]{total} further occurrence(s) not listed individually "
+            f"(most repeated: {detail}). The whole project was still scanned.[/yellow]"
+        )
+    elif result.truncated:
         console.print("[yellow]Output truncated — too many findings; fix the above and re-run.[/yellow]")
 
 
@@ -135,6 +144,10 @@ def scan(
     code: bool = typer.Option(
         True, "--code/--no-code", hidden=True,
         help="Deep project scan (the only mode); accepted for compatibility."),
+    fast: bool = typer.Option(
+        False, "--fast",
+        help="Stop early once a rule has matched many times. The default is a full "
+             "deep scan of the whole project."),
     json_out: bool = typer.Option(False, "--json", help="Output raw JSON instead."),
     no_sync: bool = typer.Option(
         False, "--no-sync", help="Don't save this scan to your Sentinel account."),
@@ -151,7 +164,7 @@ def scan(
     checks).
     """
     try:
-        result = scan_code(path)
+        result = scan_code(path, deep=not fast)
     except ValueError as exc:
         console.print(f"[red]{exc}[/red]")
         if _looks_like_url(path):

@@ -15,10 +15,11 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from ..compliance import annotate as annotate_compliance
-from ..models import Finding, make_finding
+from ..models import Finding, Severity, make_finding
 from ..scoring import compute_score, grade_for, summarize
 from .deps import scan_dependencies
 from .githistory import scan_git_history
+from .files import scan_risky_files
 from .rules import RULES, Rule
 
 # Directories that are never source code worth scanning.
@@ -46,6 +47,13 @@ MAX_LINE_LEN = 2000
 MAX_FINDINGS = 1000
 MAX_PER_RULE = 100
 
+# A CLI deep scan is expected to walk the whole project and report everything it
+# can justify, so the caps exist only to stop a pathological repository eating
+# all the memory — not to keep the report short.
+DEEP_MAX_FILE_BYTES = 8_000_000
+DEEP_MAX_FINDINGS = 25_000
+DEEP_MAX_PER_RULE = 2_000
+
 
 class CodeScanResult(BaseModel):
     root: str
@@ -61,9 +69,18 @@ class CodeScanResult(BaseModel):
     findings: list[Finding] = Field(default_factory=list)
     summary: dict[str, int] = Field(default_factory=dict)
     truncated: bool = False
+    deep: bool = False
+    rules_run: int = 0
+    # rule id -> occurrences found beyond the per-rule cap. Reported rather than
+    # dropped silently: a scan that quietly stopped counting is worse than one
+    # that says it stopped.
+    suppressed: dict[str, int] = Field(default_factory=dict)
 
 
-def _rule_applies(rule: Rule, basename: str) -> bool:
+def _rule_applies(rule: Rule, basename: str, relpath: str) -> bool:
+    # Path-scoped rules (CI workflows, k8s manifests) only ever apply there.
+    if rule.path_re is not None and not rule.path_re.search(relpath):
+        return False
     if rule.filenames and any(basename.startswith(f) for f in rule.filenames):
         return True
     if rule.extensions:
@@ -92,17 +109,57 @@ def _headline(score: int, summary: dict[str, int]) -> str:
     return "A few code weaknesses found. None critical, but worth tidying up."
 
 
-def scan_code(root: str | Path) -> CodeScanResult:
-    """Scan a local directory (or single file) and return findings."""
+def _dedupe(findings: list[Finding]) -> list[Finding]:
+    """Drop line findings already covered by a whole-file finding.
+
+    A committed ``id_rsa`` otherwise gets reported twice — once by the filename
+    check and once by the line rule that matched the key header inside it — which
+    reads as the scanner repeating itself and doubles the score penalty for a
+    single problem. Only that exact overlap is collapsed: two different rules
+    matching two different lines are two real findings, and a git-history hit is
+    a genuinely separate problem ("still recoverable from history") with a
+    different fix, so both are left alone.
+    """
+    covered = {
+        ((f.location or "").split(":")[0], f.category)
+        for f in findings
+        if f.check.startswith("code:file-")
+    }
+    if not covered:
+        return findings
+
+    out: list[Finding] = []
+    for f in findings:
+        loc = f.location or ""
+        is_file_rule = f.check.startswith("code:file-")
+        from_history = f.check.startswith("code:githistory") or loc.startswith("git history")
+        if not is_file_rule and not from_history and (loc.split(":")[0], f.category) in covered:
+            continue
+        out.append(f)
+    return out
+
+
+def scan_code(root: str | Path, *, deep: bool = False) -> CodeScanResult:
+    """Scan a local directory (or single file) and return findings.
+
+    ``deep`` is what the CLI runs: it keeps walking the entire project and
+    reports every occurrence it can justify, where the default profile (used by
+    the web API, which has a request to answer) stops at the smaller caps.
+    """
     root = Path(root).expanduser()
     if not root.exists():
         raise ValueError(f"Path does not exist: {root}")
+
+    max_bytes = DEEP_MAX_FILE_BYTES if deep else MAX_FILE_BYTES
+    max_findings = DEEP_MAX_FINDINGS if deep else MAX_FINDINGS
+    max_per_rule = DEEP_MAX_PER_RULE if deep else MAX_PER_RULE
 
     started = datetime.now(timezone.utc)
     t0 = time.monotonic()
 
     findings: list[Finding] = []
     per_rule: dict[str, int] = defaultdict(int)
+    suppressed: dict[str, int] = defaultdict(int)
     files_scanned = files_skipped = lines_scanned = 0
     truncated = False
 
@@ -126,7 +183,7 @@ def scan_code(root: str | Path) -> CodeScanResult:
                 files_skipped += 1
                 continue
             try:
-                if path.stat().st_size > MAX_FILE_BYTES:
+                if path.stat().st_size > max_bytes:
                     files_skipped += 1
                     continue
                 raw = path.read_bytes()
@@ -137,13 +194,15 @@ def scan_code(root: str | Path) -> CodeScanResult:
                 files_skipped += 1
                 continue
 
-            applicable = [r for r in RULES if _rule_applies(r, name)]
+            rel = os.path.relpath(path, base)
+            relposix = rel.replace(os.sep, "/")
+
+            applicable = [r for r in RULES if _rule_applies(r, name, relposix)]
             if not applicable:
                 files_skipped += 1
                 continue
 
             files_scanned += 1
-            rel = os.path.relpath(path, base)
             text = raw.decode("utf-8", "replace")
 
             for lineno, line in enumerate(text.splitlines(), start=1):
@@ -151,12 +210,19 @@ def scan_code(root: str | Path) -> CodeScanResult:
                     continue
                 lines_scanned += 1
                 for rule in applicable:
-                    if per_rule[rule.id] >= MAX_PER_RULE:
-                        continue
                     if rule.negative and rule.negative.search(line):
                         continue
                     m = rule.pattern.search(line)
                     if not m:
+                        continue
+                    # Over a cap we keep counting but stop recording. The walk
+                    # itself must not stop: bailing out here used to abandon the
+                    # rest of the project *and* skip the dependency and
+                    # git-history scans, so a noisy rule could hide a critical
+                    # finding elsewhere in the repo.
+                    if per_rule[rule.id] >= max_per_rule or len(findings) >= max_findings:
+                        suppressed[rule.id] += 1
+                        truncated = True
                         continue
                     per_rule[rule.id] += 1
                     findings.append(make_finding(
@@ -170,30 +236,22 @@ def scan_code(root: str | Path) -> CodeScanResult:
                         location=f"{rel}:{lineno}",
                         references=list(rule.references),
                     ))
-                    if len(findings) >= MAX_FINDINGS:
-                        truncated = True
-                        break
-                if truncated:
-                    break
-            if truncated:
-                break
-        if truncated:
-            break
 
-    # Dependency / SBOM scan (known-vulnerable pinned packages) and git-history
-    # secret scan — both offline and read-only, complementing the line scanner.
-    if not truncated:
+    # Dependency / SBOM scan (known-vulnerable pinned packages), risky-file
+    # detection and the git-history secret scan — all offline and read-only,
+    # complementing the line scanner. These run whatever the line scanner found:
+    # a vulnerable dependency or a leaked key in history is exactly the kind of
+    # thing that must not be dropped because some rule was noisy.
+    for extra in (scan_dependencies, scan_risky_files, scan_git_history):
         try:
-            findings.extend(scan_dependencies(root))
+            findings.extend(extra(root))
         except Exception:
             pass
-        try:
-            findings.extend(scan_git_history(root))
-        except Exception:
-            pass
-        if len(findings) > MAX_FINDINGS:
-            findings = findings[:MAX_FINDINGS]
-            truncated = True
+    if len(findings) > max_findings:
+        findings = findings[:max_findings]
+        truncated = True
+
+    findings = _dedupe(findings)
 
     # Cross-reference each finding to OWASP/PCI-DSS/CIS controls.
     annotate_compliance(findings)
@@ -217,4 +275,7 @@ def scan_code(root: str | Path) -> CodeScanResult:
         findings=findings,
         summary=summary,
         truncated=truncated,
+        deep=deep,
+        rules_run=len(RULES),
+        suppressed=dict(suppressed),
     )
