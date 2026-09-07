@@ -109,6 +109,15 @@ class CliAuthTest extends TestCase
             ->assertSee('/install.sh');
     }
 
+    public function test_install_script_is_served_without_logging_in(): void
+    {
+        $res = $this->get('/install.sh');
+
+        $res->assertOk();
+        $this->assertStringContainsString('text/plain', (string) $res->headers->get('Content-Type'));
+        $this->assertStringContainsString('sentinel', $res->streamedContent());
+    }
+
     public function test_import_saves_a_locally_run_scan_to_history(): void
     {
         $user = $this->user();

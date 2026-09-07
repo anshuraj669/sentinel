@@ -4,6 +4,7 @@ use App\Livewire\Admin\Overview;
 use App\Livewire\Admin\Scans as AdminScans;
 use App\Livewire\Admin\Users as AdminUsers;
 use App\Http\Controllers\CliAuthController;
+use App\Http\Controllers\InstallScriptController;
 use App\Livewire\Auth\Login;
 use App\Livewire\Scanner;
 use App\Livewire\Terminal;
@@ -13,6 +14,10 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', fn () => redirect()->route('dashboard'));
 
 Route::get('/login', Login::class)->name('login');
+
+// The CLI installer, fetched by curl before anyone has a session — so this is
+// deliberately public. See InstallScriptController for where the file lives.
+Route::get('/install.sh', InstallScriptController::class)->name('install.sh');
 
 Route::post('/logout', function () {
     Auth::logout();
